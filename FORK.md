@@ -114,6 +114,20 @@ flight) and reports message counts and history-token estimates before
 and after. Other context managers fall back to their generic
 `Compact(Reason: summarize)` path.
 
+## In-place `/restart` command
+
+Restarting the gateway used to mean going back to a shell (kill the
+tmux session, relaunch). This fork adds `/restart`
+(`pkg/commands/cmd_restart.go`), wired through a `Runtime.RestartGateway`
+callback to `scheduleGatewayRestart` in `pkg/agent/gateway_restart.go`.
+The gateway marks itself at startup (`agent.MarkGatewayProcess()`, called
+by `pkg/gateway.Run`); the command refuses in one-shot CLI mode. On
+accept, it replies first, then after a short delay re-executes the
+process image in place (`syscall.Exec` of the same binary with the same
+arguments): the tmux session and PID survive, the port is re-bound by
+the new image, and sessions/config are reloaded from disk — so a
+rebuilt binary or edited config is picked up without touching a shell.
+
 ## Known limitations
 
 - Keyword BM25 only, no stemming: "estimasinya" does not match
