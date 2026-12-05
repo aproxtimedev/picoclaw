@@ -69,6 +69,11 @@ func thinkingSettingsFromModelConfig(mc *config.ModelConfig) thinkingSettings {
 }
 
 func activeThinkingSettings(agent *AgentInstance, modelCfg *config.ModelConfig) thinkingSettings {
+	// A runtime override set via /think wins over the model config so the
+	// user can change the thinking level mid-conversation (Hermes-style).
+	if agent != nil && agent.ThinkingOverrideSet {
+		return thinkingSettings{level: agent.ThinkingOverride, configured: true}
+	}
 	if settings := thinkingSettingsFromModelConfig(modelCfg); settings.configured {
 		return settings
 	}

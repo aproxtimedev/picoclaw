@@ -34,6 +34,8 @@ type AgentInstance struct {
 	Temperature               float64
 	ThinkingLevel             ThinkingLevel
 	ThinkingLevelConfigured   bool
+	ThinkingOverride          ThinkingLevel
+	ThinkingOverrideSet       bool
 	ContextWindow             int
 	SummarizeMessageThreshold int
 	SummarizeTokenPercent     int

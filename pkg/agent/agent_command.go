@@ -377,6 +377,37 @@ func (al *AgentLoop) buildCommandsRuntime(
 			return oldModel, nil
 		}
 
+		rt.GetThinkingStatus = func() string {
+			modelMu := agent.modelStateMutex()
+			modelMu.RLock()
+			defer modelMu.RUnlock()
+			if agent.ThinkingOverrideSet {
+				return fmt.Sprintf("Thinking level: %s (override dari /think — berlaku sampai diganti, di-reset, atau gateway restart). /think reset buat balik ke default model.", agent.ThinkingOverride)
+			}
+			for _, modelCfg := range cfg.ModelList {
+				if modelCfg != nil && modelCfg.ModelName == agent.Model && isConfiguredThinkingLevel(modelCfg.ThinkingLevel) {
+					return fmt.Sprintf("Thinking level: %s (dari config model %s). Ganti pakai /think <level>.", modelCfg.ThinkingLevel, agent.Model)
+				}
+			}
+			return fmt.Sprintf("Thinking level: default model %s (belum diset di config). Ganti pakai /think <level>.", agent.Model)
+		}
+		rt.SetThinkingLevel = func(value string) (string, error) {
+			modelMu := agent.modelStateMutex()
+			modelMu.Lock()
+			defer modelMu.Unlock()
+			if value == "reset" || value == "default" {
+				agent.ThinkingOverrideSet = false
+				agent.ThinkingOverride = ""
+				return "Override thinking level dihapus — balik ke default model.", nil
+			}
+			if !isConfiguredThinkingLevel(value) {
+				return "", fmt.Errorf("usage: /think [off|low|medium|high|xhigh|adaptive|reset]")
+			}
+			agent.ThinkingOverride = parseThinkingLevel(value)
+			agent.ThinkingOverrideSet = true
+			return fmt.Sprintf("Thinking level diganti ke %s — berlaku buat pesan berikutnya.", value), nil
+		}
+
 		rt.ClearHistory = func() error {
 			if opts == nil {
 				return fmt.Errorf("process options not available")

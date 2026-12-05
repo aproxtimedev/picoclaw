@@ -55,6 +55,27 @@ ranking, budget enforcement, fallbacks, store integration, env override,
 benchmark). Full `pkg/agent` suite passes with no regressions vs the
 pristine upstream tree.
 
+## Runtime thinking-level command (`/think`)
+
+Upstream PicoClaw can only set a model's thinking level statically in
+`config.json` (`thinking_level` per model). This fork adds a Hermes-style
+runtime override, changeable from any chat channel (e.g. Telegram):
+
+- `/think` — show the current effective level and where it comes from.
+- `/think <off|low|medium|high|xhigh|adaptive>` — override the level for
+  subsequent turns.
+- `/think reset` — clear the override; the model config default applies
+  again.
+
+Implementation: `pkg/commands/cmd_think.go` (definition + handler) talks to
+the agent through two new `Runtime` callbacks wired in
+`pkg/agent/agent_command.go`. The override lives on `AgentInstance`
+(`ThinkingOverride`/`ThinkingOverrideSet`) and takes precedence in
+`activeThinkingSettings()` over the per-model config value. The override
+is in-memory only: it survives model switches but not a gateway restart.
+Covered by `TestActiveThinkingSettingsOverride` in
+`pkg/agent/thinking_test.go`.
+
 ## Known limitations
 
 - Keyword BM25 only, no stemming: "estimasinya" does not match
