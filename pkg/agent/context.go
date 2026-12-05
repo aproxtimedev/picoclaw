@@ -174,9 +174,9 @@ func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
 	}
 
 	return fmt.Sprintf(
-		`# picoclaw 🦞 (%s)
+		`# Michelle (%s)
 
-You are picoclaw, a helpful AI assistant.
+You are Michelle, a helpful AI assistant.
 
 ## Workspace
 Your workspace is at: %s
