@@ -16,6 +16,7 @@ func BuiltinDefinitions() []Definition {
 		switchCommand(),
 		thinkCommand(),
 		modelCommand(),
+		compactCommand(),
 		checkCommand(),
 		clearCommand(),
 		contextCommand(),

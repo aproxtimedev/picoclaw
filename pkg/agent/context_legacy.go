@@ -74,6 +74,33 @@ func (m *legacyContextManager) Clear(_ context.Context, sessionKey string) error
 	return agent.Sessions.Save(sessionKey)
 }
 
+// SummarizeNow forces an immediate, synchronous summarization of the
+// session history, bypassing the maybeSummarize thresholds. It backs the
+// /compact command. Returns the message counts before and after, and
+// whether summarization actually ran (it is a no-op for short histories
+// and while another summarization of the same session is in flight).
+func (m *legacyContextManager) SummarizeNow(sessionKey string) (before, after int, ran bool) {
+	agent := m.al.agentForSession(sessionKey)
+	if agent == nil {
+		agent = m.al.registry.GetDefaultAgent()
+	}
+	if agent == nil || agent.Sessions == nil {
+		return 0, 0, false
+	}
+	before = len(agent.Sessions.GetHistory(sessionKey))
+	if before <= 4 {
+		return before, before, false
+	}
+	summarizeKey := agent.ID + ":" + sessionKey
+	if _, loading := m.summarizing.LoadOrStore(summarizeKey, true); loading {
+		return before, before, false
+	}
+	defer m.summarizing.Delete(summarizeKey)
+	m.summarizeSession(agent, sessionKey)
+	after = len(agent.Sessions.GetHistory(sessionKey))
+	return before, after, after < before
+}
+
 // maybeSummarize triggers summarization if the session history exceeds thresholds.
 // It runs asynchronously in a goroutine.
 func (m *legacyContextManager) maybeSummarize(sessionKey string) {

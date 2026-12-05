@@ -100,6 +100,20 @@ minimal, channel-agnostic button pipeline:
 - Channels without button support ignore `Buttons`; `/think` and `/model`
   fall back to plain-text status/list replies.
 
+## Manual `/compact` command
+
+Upstream PicoClaw only summarizes history automatically when thresholds
+are crossed; there is no way to force it. This fork adds `/compact`
+(alias `/compress`, `pkg/commands/cmd_compact.go`), wired through a
+`Runtime.CompactSession` callback in `pkg/agent/agent_command.go`. For
+the default legacy context manager it calls the new
+`legacyContextManager.SummarizeNow`, which runs the existing
+`summarizeSession` synchronously while bypassing the thresholds (still a
+no-op for histories of ≤4 messages or while another summarization is in
+flight) and reports message counts and history-token estimates before
+and after. Other context managers fall back to their generic
+`Compact(Reason: summarize)` path.
+
 ## Known limitations
 
 - Keyword BM25 only, no stemming: "estimasinya" does not match

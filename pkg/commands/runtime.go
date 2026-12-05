@@ -60,6 +60,7 @@ type Runtime struct {
 	GetActiveTurn      func() any // Returning any to avoid circular dependency with agent package
 	GetContextStats    func() *ContextStats
 	SwitchModel        func(value string) (oldModel string, err error)
+	CompactSession     func(ctx context.Context) (string, error)
 	GetThinkingStatus  func() string
 	GetThinkingLevel   func() string
 	SetThinkingLevel   func(value string) (string, error)

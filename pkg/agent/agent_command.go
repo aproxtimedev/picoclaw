@@ -508,6 +508,44 @@ func (al *AgentLoop) buildCommandsRuntime(
 			)
 			return al.contextManager.Clear(ctx, opts.SessionKey)
 		}
+		rt.CompactSession = func(ctx context.Context) (string, error) {
+			if opts == nil {
+				return "", fmt.Errorf("process options not available")
+			}
+			// Same session bookkeeping as /clear so the context manager
+			// resolves the session's owning agent correctly.
+			ensureSessionMetadata(
+				agent.Sessions,
+				opts.Dispatch.SessionKey,
+				opts.Dispatch.SessionScope,
+				opts.Dispatch.SessionAliases,
+			)
+			sessionKey := opts.SessionKey
+			historyTokens := func() int {
+				if usage := computeContextUsage(agent, sessionKey); usage != nil {
+					return usage.HistoryTokens
+				}
+				return 0
+			}
+			if sm, ok := al.contextManager.(interface {
+				SummarizeNow(string) (int, int, bool)
+			}); ok {
+				beforeTokens := historyTokens()
+				before, after, ran := sm.SummarizeNow(sessionKey)
+				if !ran {
+					return fmt.Sprintf("Belum ada yang bisa diringkas — riwayat sesi ini masih pendek (%d pesan). Compact otomatis tetap jalan sendiri pas riwayatnya udah panjang.", before), nil
+				}
+				return fmt.Sprintf("Riwayat diringkas: %d → %d pesan, token riwayat ~%d → ~%d. Pesan-pesan terakhir dipertahankan utuh, sisanya jadi ringkasan.", before, after, beforeTokens, historyTokens()), nil
+			}
+			if err := al.contextManager.Compact(ctx, &CompactRequest{
+				SessionKey: sessionKey,
+				Reason:     ContextCompressReasonSummarize,
+				Budget:     agent.ContextWindow,
+			}); err != nil {
+				return "", err
+			}
+			return "Compact diminta ke context manager — ringkasan diproses.", nil
+		}
 
 		rt.AskSideQuestion = func(ctx context.Context, question string) (string, error) {
 			return al.askSideQuestion(ctx, agent, opts, question)
