@@ -232,6 +232,9 @@ type systemPromptBuildOptions struct {
 	IncludeToolUseRule  bool
 	AllowedSkills       []string
 	AllowedTools        []string
+	// MemoryQuery, when non-empty, enables query-recall for the memory
+	// part (see memory_recall.go). Empty means full memory injection.
+	MemoryQuery string
 }
 
 func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) []PromptPart {
@@ -305,10 +308,20 @@ func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) 
 		})
 	}
 
-	// Memory context
+	// Memory context. When a per-turn query is available and the memory
+	// store exceeds the recall budget, only the chunks relevant to the
+	// query are injected (see memory_recall.go); otherwise the full
+	// memory is injected exactly as before.
 	memoryContext := cb.memory.GetMemoryContext()
+	memoryRecalled := false
+	if opts.MemoryQuery != "" {
+		if recalled, ok := cb.memory.GetMemoryContextForQuery(opts.MemoryQuery, memoryRecallBudgetTokens()); ok {
+			memoryContext = recalled
+			memoryRecalled = true
+		}
+	}
 	if memoryContext != "" {
-		add(PromptPart{
+		part := PromptPart{
 			ID:      "context.memory",
 			Layer:   PromptLayerContext,
 			Slot:    PromptSlotMemory,
@@ -317,7 +330,14 @@ func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) 
 			Content: "# Memory\n\n" + memoryContext,
 			Stable:  true,
 			Cache:   PromptCacheEphemeral,
-		})
+		}
+		if memoryRecalled {
+			// Recalled memory varies per turn; keep it out of the stable,
+			// provider-cacheable prefix.
+			part.Stable = false
+			part.Cache = PromptCacheNone
+		}
+		add(part)
 	}
 
 	// Multi-Message Sending (if enabled)
@@ -391,7 +411,17 @@ func (cb *ContextBuilder) buildSystemPromptForRequest(
 		return "", nil
 	}
 
-	useDefaultCache := !req.SuppressSkillContext &&
+	// Query-recall: when a query is available and the memory store exceeds
+	// the recall budget, the memory part must be rebuilt for this turn, so
+	// the locally cached static prompt (which holds the full memory) cannot
+	// be used. When memory fits the budget this check is false and the
+	// cached path is taken exactly as before.
+	memoryQuery := memoryRecallQuery(req)
+	recallActive := memoryQuery != "" &&
+		cb.memory.MemoryRecallApplicable(memoryRecallBudgetTokens())
+
+	useDefaultCache := !recallActive &&
+		!req.SuppressSkillContext &&
 		!req.SuppressToolUseRule &&
 		len(req.AllowedSkills) == 0 &&
 		len(req.AllowedTools) == 0
@@ -413,6 +443,7 @@ func (cb *ContextBuilder) buildSystemPromptForRequest(
 		IncludeToolUseRule:  !req.SuppressToolUseRule,
 		AllowedSkills:       req.AllowedSkills,
 		AllowedTools:        req.AllowedTools,
+		MemoryQuery:         memoryQuery,
 	})
 	staticPrompt := renderPromptPartsLegacy(parts)
 	blocks := make([]providers.ContentBlock, 0, len(parts))

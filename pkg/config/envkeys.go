@@ -41,6 +41,14 @@ const (
 	// EnvGatewayHost overrides the host address for the gateway server.
 	// Default: "localhost"
 	EnvGatewayHost = "PICOCLAW_GATEWAY_HOST"
+
+	// EnvMemoryRecallBudget overrides the token budget for query-based
+	// memory recall in the system prompt. When the workspace memory
+	// (MEMORY.md + recent daily notes) exceeds this budget, only the
+	// memory chunks relevant to the current user message are injected
+	// instead of the full memory.
+	// Default: 1500 (estimated tokens)
+	EnvMemoryRecallBudget = "PICOCLAW_MEMORY_RECALL_BUDGET_TOKENS"
 )
 
 func GetHome() string {
