@@ -59,6 +59,7 @@ type AgentLoop struct {
 	hookRuntime    hookRuntime
 	steering       *steeringQueue
 	pendingSkills  sync.Map
+	pendingButtons sync.Map
 	pendingStops   sync.Map
 	mu             sync.RWMutex
 

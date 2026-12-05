@@ -61,7 +61,9 @@ type Runtime struct {
 	GetContextStats    func() *ContextStats
 	SwitchModel        func(value string) (oldModel string, err error)
 	GetThinkingStatus  func() string
+	GetThinkingLevel   func() string
 	SetThinkingLevel   func(value string) (string, error)
+	ListModels         func() []string
 	SwitchChannel      func(value string) error
 	ClearHistory       func() error
 	ReloadConfig       func() error

@@ -7,12 +7,24 @@ import (
 
 type Handler func(ctx context.Context, req Request, rt *Runtime) error
 
+// Button is a tappable choice a command can attach to its reply on
+// channels that support buttons (e.g. Telegram inline keyboards). Data
+// is the payload delivered back when the button is tapped.
+type Button struct {
+	Label string
+	Data  string
+}
+
 type Request struct {
 	Channel  string
 	ChatID   string
 	SenderID string
 	Text     string
 	Reply    func(text string) error
+	// ReplyButtons is like Reply but also attaches button rows to the
+	// reply. It may be nil in contexts where buttons cannot be delivered;
+	// handlers should fall back to Reply in that case.
+	ReplyButtons func(text string, rows [][]Button) error
 }
 
 const unavailableMsg = "Command unavailable in current context."

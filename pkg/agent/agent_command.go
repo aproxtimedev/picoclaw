@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -47,6 +49,23 @@ func (al *AgentLoop) handleCommand(
 		Text:     msg.Content,
 		Reply: func(text string) error {
 			commandReply = text
+			return nil
+		},
+		ReplyButtons: func(text string, rows [][]commands.Button) error {
+			commandReply = text
+			if len(rows) > 0 && opts != nil && opts.Dispatch.SessionKey != "" {
+				converted := make([][]bus.OutboundButton, 0, len(rows))
+				for _, row := range rows {
+					outRow := make([]bus.OutboundButton, 0, len(row))
+					for _, b := range row {
+						outRow = append(outRow, bus.OutboundButton{Label: b.Label, Data: b.Data})
+					}
+					converted = append(converted, outRow)
+				}
+				// Consumed by PublishResponseIfNeeded when the reply is
+				// published, mirroring the pendingSkills pattern.
+				al.pendingButtons.Store(opts.Dispatch.SessionKey, converted)
+			}
 			return nil
 		},
 	})
@@ -377,12 +396,49 @@ func (al *AgentLoop) buildCommandsRuntime(
 			return oldModel, nil
 		}
 
+		// persistThinkingLevel writes the level into the current model's
+		// entry in the on-disk config so a /think choice survives gateway
+		// restarts. Level "" clears the field (back to the model default).
+		// It follows the same load-modify-save pattern as `picoclaw mcp add`.
+		persistThinkingLevel := func(level string) error {
+			path := os.Getenv(config.EnvConfig)
+			if path == "" {
+				path = filepath.Join(config.GetHome(), "config.json")
+			}
+			diskCfg, err := config.LoadConfig(path)
+			if err != nil {
+				return err
+			}
+			found := false
+			for _, mc := range diskCfg.ModelList {
+				if mc != nil && mc.ModelName == agent.Model {
+					mc.ThinkingLevel = level
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("model %q not found in config", agent.Model)
+			}
+			if err := config.SaveConfig(path, diskCfg); err != nil {
+				return err
+			}
+			// Keep the in-memory config in sync so status reads and future
+			// turns resolve the same value without waiting for a reload.
+			for _, mc := range cfg.ModelList {
+				if mc != nil && mc.ModelName == agent.Model {
+					mc.ThinkingLevel = level
+					break
+				}
+			}
+			return nil
+		}
 		rt.GetThinkingStatus = func() string {
 			modelMu := agent.modelStateMutex()
 			modelMu.RLock()
 			defer modelMu.RUnlock()
 			if agent.ThinkingOverrideSet {
-				return fmt.Sprintf("Thinking level: %s (override dari /think — berlaku sampai diganti, di-reset, atau gateway restart). /think reset buat balik ke default model.", agent.ThinkingOverride)
+				return fmt.Sprintf("Thinking level: %s (dari /think, tersimpan permanen di config). /think reset buat balik ke default model.", agent.ThinkingOverride)
 			}
 			for _, modelCfg := range cfg.ModelList {
 				if modelCfg != nil && modelCfg.ModelName == agent.Model && isConfiguredThinkingLevel(modelCfg.ThinkingLevel) {
@@ -398,14 +454,43 @@ func (al *AgentLoop) buildCommandsRuntime(
 			if value == "reset" || value == "default" {
 				agent.ThinkingOverrideSet = false
 				agent.ThinkingOverride = ""
-				return "Override thinking level dihapus — balik ke default model.", nil
+				if err := persistThinkingLevel(""); err != nil {
+					return fmt.Sprintf("Override thinking level dihapus — balik ke default model. (Catatan: gagal menyimpan ke config: %v)", err), nil
+				}
+				return "Override thinking level dihapus — balik ke default model, tersimpan permanen.", nil
 			}
 			if !isConfiguredThinkingLevel(value) {
 				return "", fmt.Errorf("usage: /think [off|low|medium|high|xhigh|adaptive|reset]")
 			}
 			agent.ThinkingOverride = parseThinkingLevel(value)
 			agent.ThinkingOverrideSet = true
-			return fmt.Sprintf("Thinking level diganti ke %s — berlaku buat pesan berikutnya.", value), nil
+			if err := persistThinkingLevel(value); err != nil {
+				return fmt.Sprintf("Thinking level diganti ke %s — berlaku buat sesi ini. (Catatan: gagal menyimpan permanen ke config: %v)", value, err), nil
+			}
+			return fmt.Sprintf("Thinking level diganti ke %s — berlaku buat pesan berikutnya dan tersimpan permanen.", value), nil
+		}
+		rt.GetThinkingLevel = func() string {
+			modelMu := agent.modelStateMutex()
+			modelMu.RLock()
+			defer modelMu.RUnlock()
+			if agent.ThinkingOverrideSet {
+				return string(agent.ThinkingOverride)
+			}
+			for _, modelCfg := range cfg.ModelList {
+				if modelCfg != nil && modelCfg.ModelName == agent.Model && isConfiguredThinkingLevel(modelCfg.ThinkingLevel) {
+					return modelCfg.ThinkingLevel
+				}
+			}
+			return ""
+		}
+		rt.ListModels = func() []string {
+			names := make([]string, 0, len(cfg.ModelList))
+			for _, modelCfg := range cfg.ModelList {
+				if modelCfg != nil && modelCfg.ModelName != "" {
+					names = append(names, modelCfg.ModelName)
+				}
+			}
+			return names
 		}
 
 		rt.ClearHistory = func() error {

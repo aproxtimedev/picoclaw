@@ -173,6 +173,10 @@ func (c *TelegramChannel) Start(ctx context.Context) error {
 		return c.handleMessage(ctx, &message)
 	}, th.AnyMessage())
 
+	bh.HandleCallbackQuery(func(ctx *th.Context, query telego.CallbackQuery) error {
+		return c.handleCallbackQuery(ctx, query)
+	})
+
 	c.SetRunning(true)
 	logger.InfoCF("telegram", "Telegram bot connected", map[string]any{
 		"username": c.bot.Username(),
@@ -292,6 +296,7 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 					replyToID:     replyToID,
 					mdFallback:    chunk,
 					useMarkdownV2: useMarkdownV2,
+					buttons:       lastChunkButtons(msg.Buttons, queue),
 				})
 				if err != nil {
 					return nil, err
@@ -332,6 +337,7 @@ func (c *TelegramChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]
 			replyToID:     replyToID,
 			mdFallback:    chunk,
 			useMarkdownV2: useMarkdownV2,
+			buttons:       lastChunkButtons(msg.Buttons, queue),
 		})
 		if err != nil {
 			return nil, err
@@ -357,6 +363,43 @@ type sendChunkParams struct {
 	replyToID     string
 	mdFallback    string
 	useMarkdownV2 bool
+	buttons       [][]bus.OutboundButton
+}
+
+// lastChunkButtons returns the message buttons only when the chunk being
+// sent is the final one (queue drained), so a multi-chunk message carries
+// its inline keyboard exactly once, on the last chunk.
+func lastChunkButtons(buttons [][]bus.OutboundButton, queue []string) [][]bus.OutboundButton {
+	if len(queue) == 0 {
+		return buttons
+	}
+	return nil
+}
+
+// inlineKeyboardFromButtons converts bus buttons to a Telegram inline
+// keyboard. Buttons with an empty label/payload or a payload over
+// Telegram's 64-byte callback_data limit are skipped.
+func inlineKeyboardFromButtons(rows [][]bus.OutboundButton) *telego.InlineKeyboardMarkup {
+	keyboard := make([][]telego.InlineKeyboardButton, 0, len(rows))
+	for _, row := range rows {
+		btnRow := make([]telego.InlineKeyboardButton, 0, len(row))
+		for _, b := range row {
+			if b.Label == "" || b.Data == "" || len(b.Data) > 64 {
+				continue
+			}
+			btnRow = append(btnRow, telego.InlineKeyboardButton{
+				Text:         b.Label,
+				CallbackData: b.Data,
+			})
+		}
+		if len(btnRow) > 0 {
+			keyboard = append(keyboard, btnRow)
+		}
+	}
+	if len(keyboard) == 0 {
+		return nil
+	}
+	return &telego.InlineKeyboardMarkup{InlineKeyboard: keyboard}
 }
 
 // sendChunk sends a single HTML/MarkdownV2 message, falling back to the original
@@ -379,6 +422,10 @@ func (c *TelegramChannel) sendChunk(
 				MessageID: mid,
 			}
 		}
+	}
+
+	if markup := inlineKeyboardFromButtons(params.buttons); markup != nil {
+		tgMsg.ReplyMarkup = markup
 	}
 
 	pMsg, err := c.bot.SendMessage(ctx, tgMsg)
@@ -926,6 +973,59 @@ func (c *TelegramChannel) handleMessage(ctx context.Context, message *telego.Mes
 		return c.bufferMediaGroupMessage(ctx, message)
 	}
 	return c.handleMessages(ctx, []*telego.Message{message})
+}
+
+// handleCallbackQuery processes inline-keyboard taps. Button payloads use
+// the form "cmd:<command text>"; a tap is converted into a synthetic
+// message carrying that command text, so the whole existing command
+// pipeline (allowlist, session routing, replies) applies unchanged. The
+// picker keyboard is removed so it cannot be tapped twice, and the query
+// is always answered so Telegram stops the loading spinner.
+func (c *TelegramChannel) handleCallbackQuery(ctx *th.Context, query telego.CallbackQuery) error {
+	defer func() {
+		_ = c.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+			CallbackQueryID: query.ID,
+		})
+	}()
+
+	data := strings.TrimSpace(query.Data)
+	if !strings.HasPrefix(data, "cmd:") {
+		return nil
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(data, "cmd:"))
+	if text == "" {
+		return nil
+	}
+
+	var chat telego.Chat
+	var pickerMessageID int
+	switch m := query.Message.(type) {
+	case *telego.Message:
+		chat = m.Chat
+		pickerMessageID = m.MessageID
+	case *telego.InaccessibleMessage:
+		chat = m.Chat
+		pickerMessageID = m.MessageID
+	default:
+		return nil
+	}
+
+	if pickerMessageID != 0 {
+		_, _ = c.bot.EditMessageReplyMarkup(ctx, &telego.EditMessageReplyMarkupParams{
+			ChatID:      tu.ID(chat.ID),
+			MessageID:   pickerMessageID,
+			ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{}},
+		})
+	}
+
+	from := query.From
+	synthetic := &telego.Message{
+		From: &from,
+		Chat: chat,
+		Text: text,
+		Date: time.Now().Unix(),
+	}
+	return c.handleMessage(ctx, synthetic)
 }
 
 func (c *TelegramChannel) bufferMediaGroupMessage(ctx context.Context, message *telego.Message) error {

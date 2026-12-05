@@ -82,6 +82,18 @@ type OutboundMessage struct {
 	Content          string         `json:"content"`
 	ReplyToMessageID string         `json:"reply_to_message_id,omitempty"`
 	ContextUsage     *ContextUsage  `json:"context_usage,omitempty"`
+	// Buttons optionally carries tappable choice buttons (rows of buttons)
+	// for channels that support them (e.g. Telegram inline keyboards).
+	// Channels without button support ignore the field.
+	Buttons [][]OutboundButton `json:"buttons,omitempty"`
+}
+
+// OutboundButton is a single tappable button attached to an outbound
+// message. Data is an opaque payload the channel interprets when the
+// button is tapped (for Telegram it becomes callback_data).
+type OutboundButton struct {
+	Label string `json:"label"`
+	Data  string `json:"data"`
 }
 
 // MediaPart describes a single media attachment to send.

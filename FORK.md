@@ -68,13 +68,37 @@ runtime override, changeable from any chat channel (e.g. Telegram):
   again.
 
 Implementation: `pkg/commands/cmd_think.go` (definition + handler) talks to
-the agent through two new `Runtime` callbacks wired in
+the agent through new `Runtime` callbacks wired in
 `pkg/agent/agent_command.go`. The override lives on `AgentInstance`
 (`ThinkingOverride`/`ThinkingOverrideSet`) and takes precedence in
-`activeThinkingSettings()` over the per-model config value. The override
-is in-memory only: it survives model switches but not a gateway restart.
-Covered by `TestActiveThinkingSettingsOverride` in
-`pkg/agent/thinking_test.go`.
+`activeThinkingSettings()` over the per-model config value. It survives
+model switches, and `/think` also **persists** the choice into the current
+model's `thinking_level` in `config.json` (same load-modify-save pattern
+as `picoclaw mcp add`), so it survives gateway restarts too; `/think reset`
+clears both the override and the persisted field. Covered by
+`TestActiveThinkingSettingsOverride` in `pkg/agent/thinking_test.go`.
+
+## Button pickers for `/think` and `/model` (Telegram inline keyboards)
+
+Upstream PicoClaw has no inline-button support anywhere. This fork adds a
+minimal, channel-agnostic button pipeline:
+
+- `bus.OutboundMessage` gains `Buttons [][]OutboundButton`; commands set
+  them via the new `Request.ReplyButtons`, which the agent loop parks in a
+  per-session pending slot (same pattern as pending skills) and
+  `PublishResponseIfNeeded` attaches to the reply being published.
+- `/think` with no argument replies with the current level plus a button
+  per level (current one marked ✓). A new `/model` command
+  (`pkg/commands/cmd_model.go`) does the same for the configured models
+  and also accepts `/model <name>` as a direct switch.
+- Button payloads are `cmd:<command text>` (e.g. `cmd:/think low`,
+  `cmd:/switch model to <name>`). The Telegram channel renders them as an
+  inline keyboard (`pkg/channels/telegram/telegram.go`) and, on tap,
+  converts the callback query back into a synthetic message carrying that
+  command text — so allowlist checks, session routing and command replies
+  all apply unchanged. The picker keyboard is removed after a tap.
+- Channels without button support ignore `Buttons`; `/think` and `/model`
+  fall back to plain-text status/list replies.
 
 ## Known limitations
 

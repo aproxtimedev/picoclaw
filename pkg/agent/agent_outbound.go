@@ -80,6 +80,11 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 	}
 	if sessionKey != "" {
 		msg.ContextUsage = computeContextUsage(al.agentForSession(sessionKey), sessionKey)
+		if v, ok := al.pendingButtons.LoadAndDelete(sessionKey); ok {
+			if buttons, ok := v.([][]bus.OutboundButton); ok {
+				msg.Buttons = buttons
+			}
+		}
 	}
 	markFinalOutbound(&msg)
 	al.bus.PublishOutbound(ctx, msg)
