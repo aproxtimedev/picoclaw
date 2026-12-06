@@ -9,7 +9,10 @@ import (
 
 func TestRestart_Passthrough(t *testing.T) {
 	rt := &Runtime{
-		RestartGateway: func(ctx context.Context) (string, error) {
+		RestartGateway: func(ctx context.Context, channel, chatID string) (string, error) {
+			if channel != "telegram" || chatID != "123" {
+				t.Errorf("target = %q/%q, want telegram/123", channel, chatID)
+			}
 			return "Gateway direstart", nil
 		},
 	}
@@ -17,7 +20,9 @@ func TestRestart_Passthrough(t *testing.T) {
 
 	var reply string
 	res := ex.Execute(context.Background(), Request{
-		Text: "/restart",
+		Text:    "/restart",
+		Channel: "telegram",
+		ChatID:  "123",
 		Reply: func(text string) error {
 			reply = text
 			return nil
@@ -33,7 +38,7 @@ func TestRestart_Passthrough(t *testing.T) {
 
 func TestRestart_ErrorAndUnavailable(t *testing.T) {
 	rt := &Runtime{
-		RestartGateway: func(ctx context.Context) (string, error) {
+		RestartGateway: func(ctx context.Context, channel, chatID string) (string, error) {
 			return "", errors.New("bukan gateway")
 		},
 	}

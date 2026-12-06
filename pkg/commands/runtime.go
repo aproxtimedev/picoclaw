@@ -61,7 +61,7 @@ type Runtime struct {
 	GetContextStats    func() *ContextStats
 	SwitchModel        func(value string) (oldModel string, err error)
 	CompactSession     func(ctx context.Context) (string, error)
-	RestartGateway     func(ctx context.Context) (string, error)
+	RestartGateway     func(ctx context.Context, channel, chatID string) (string, error)
 	GetThinkingStatus  func() string
 	GetThinkingLevel   func() string
 	SetThinkingLevel   func(value string) (string, error)

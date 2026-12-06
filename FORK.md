@@ -127,6 +127,12 @@ process image in place (`syscall.Exec` of the same binary with the same
 arguments): the tmux session and PID survive, the port is re-bound by
 the new image, and sessions/config are reloaded from disk — so a
 rebuilt binary or edited config is picked up without touching a shell.
+Before the exec, the command leaves a marker file
+(`restart-pending.json` in the PicoClaw home) naming the requesting
+channel/chat; on startup, once channels are up, the gateway consumes
+the marker and posts a "✅ Restart berhasil — back online" message
+(with the downtime) to that chat, so a restart is confirmed, not just
+announced. Stale markers (>10 minutes) are discarded silently.
 
 ## Known limitations
 

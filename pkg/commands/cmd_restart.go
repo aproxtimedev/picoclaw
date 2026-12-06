@@ -16,7 +16,7 @@ func restartCommand() Definition {
 			if rt == nil || rt.RestartGateway == nil {
 				return req.Reply(unavailableMsg)
 			}
-			msg, err := rt.RestartGateway(ctx)
+			msg, err := rt.RestartGateway(ctx, req.Channel, req.ChatID)
 			if err != nil {
 				return req.Reply(err.Error())
 			}

@@ -547,8 +547,8 @@ func (al *AgentLoop) buildCommandsRuntime(
 			return "Compact diminta ke context manager — ringkasan diproses.", nil
 		}
 
-		rt.RestartGateway = func(ctx context.Context) (string, error) {
-			return scheduleGatewayRestart()
+		rt.RestartGateway = func(ctx context.Context, channel, chatID string) (string, error) {
+			return scheduleGatewayRestart(channel, chatID)
 		}
 
 		rt.AskSideQuestion = func(ctx context.Context, question string) (string, error) {

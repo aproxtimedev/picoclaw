@@ -502,6 +502,10 @@ func setupAndStartServices(
 		return nil, fmt.Errorf("error starting channels: %w", err)
 	}
 
+	// If this process is the result of a /restart re-exec, tell the
+	// requesting chat the gateway is back online.
+	agent.ConsumeRestartNotification(context.Background(), msgBus.PublishOutbound)
+
 	logChannelVoiceCapabilities(runningServices.ChannelManager, transcriber != nil, ttsAvailable)
 
 	if transcriber != nil {
